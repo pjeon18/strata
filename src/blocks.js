@@ -135,7 +135,8 @@ const tmpC = new THREE.Color(), tmpM = new THREE.Matrix4(), white = new THREE.Co
 
 function baseColor(i, kind, out) {
   const j = (hash(i) - 0.5) * 0.05;
-  if (kind === 3) out.setHex(G.owner[i] ? PAL.bot : PAL.mine);
+  // a locked block is the same colour baked pale and hard
+  if (kind === 3) { out.setHex(G.owner[i] ? PAL.bot : PAL.mine); if (G.locked[i]) out.lerp(white, 0.42); }
   else out.setHex(PAL.strata[G.stratum[i] % PAL.strata.length]);
   return out.offsetHSL(0, 0, j);
 }

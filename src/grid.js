@@ -16,6 +16,11 @@ export const stratum = new Uint8Array(N * N * N);
 export const owner = new Uint8Array(N * N * N);
 const outside = new Uint8Array(N * N * N);
 export const exposed = new Uint8Array(N * N * N);
+// Survival: loose blocks on a side of the core that is fully covered harden.
+// A locked block can't be broken, so a meteor never costs more than the
+// sides still open. `lockedSides` is a bit per direction in D6.
+export const locked = new Uint8Array(N * N * N);
+export let lockedSides = 0;
 const queue = new Int32Array(N * N * N);
 
 export const D6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -31,10 +36,12 @@ export const get = (x, y, z) => (inB(x, y, z) ? cells[idx(x, y, z)] : AIR);
 export const solid = (x, y, z) => get(x, y, z) !== AIR;
 
 export let looseCount = 0;
+// how far the furthest solid cell is from the centre (set by analyze)
+export let reach = 0;
 export let coreCount = 0;
 
 export function reset(size = 3) {
-  cells.fill(0); stratum.fill(0); exposed.fill(0);
+  cells.fill(0); stratum.fill(0); exposed.fill(0); locked.fill(0); lockedSides = 0;
   const lo = -Math.floor(size / 2), hi = lo + size - 1;
   for (let x = lo; x <= hi; x++) for (let y = lo; y <= hi; y++) for (let z = lo; z <= hi; z++) cells[idx(x, y, z)] = CORE;
   looseCount = 0; coreCount = size ** 3;
@@ -51,7 +58,7 @@ export function place(x, y, z, who = 0) {
 }
 
 export function remove(x, y, z) {
-  if (get(x, y, z) !== LOOSE) return false;
+  if (get(x, y, z) !== LOOSE || locked[idx(x, y, z)]) return false;
   cells[idx(x, y, z)] = AIR; looseCount--;
   return true;
 }
@@ -96,10 +103,11 @@ export function analyze() {
       outside[j] = 1; queue[tail++] = j;
     }
   }
-  let exposedFaces = 0, totalFaces = 0;
+  let exposedFaces = 0, totalFaces = 0, far = 0;
   const faces = [];
   for (let z = b.z0; z <= b.z1; z++) for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) {
     const i = idx(x, y, z);
+    if (cells[i]) far = Math.max(far, x * x + y * y + z * z);
     if (cells[i] !== CORE) continue;
     for (let d = 0; d < 6; d++) {
       const j = i + STEP[d];
@@ -111,6 +119,7 @@ export function analyze() {
       }
     }
   }
+  reach = Math.sqrt(far);
   return { exposedFaces, totalFaces, faces };
 }
 
@@ -130,7 +139,30 @@ export function cement(layer) {
     }
   }
   looseCount = 0; coreCount += made.length;
+  locked.fill(0); lockedSides = 0;
   return made;
+}
+
+// A side is covered when outside air reaches no core face pointing that way.
+// The loose blocks sitting on those faces lock. Takes the last analyze()
+// result and returns the directions (indexes into D6) that locked just now.
+export function lockSides(a) {
+  const open = [0, 0, 0, 0, 0, 0];
+  for (const f of a.faces) open[D6.findIndex(n => n[0] === f[3] && n[1] === f[4] && n[2] === f[5])]++;
+  const got = [];
+  for (let d = 0; d < 6; d++) {
+    if (open[d] || (lockedSides >> d) & 1) continue;
+    const on = [];
+    for (let z = box.z0; z <= box.z1; z++) for (let y = box.y0; y <= box.y1; y++) for (let x = box.x0; x <= box.x1; x++) {
+      const i = idx(x, y, z);
+      if (cells[i] === CORE && cells[i + STEP[d]] === LOOSE) on.push(i + STEP[d]);
+    }
+    if (!on.length) continue;
+    for (const i of on) locked[i] = 1;
+    lockedSides |= 1 << d;
+    got.push({ d, cells: on });
+  }
+  return got;
 }
 
 export function looseCells() {
@@ -182,7 +214,7 @@ export function snapshot() {
   return out;
 }
 export function loadSnapshot(flat) {
-  cells.fill(0); stratum.fill(0); owner.fill(0);
+  cells.fill(0); stratum.fill(0); owner.fill(0); locked.fill(0); lockedSides = 0;
   looseCount = 0; coreCount = 0;
   for (let k = 0; k < flat.length; k += 4) {
     const i = flat[k];

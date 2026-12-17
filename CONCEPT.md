@@ -321,6 +321,39 @@ bots.
   for 1 s, and it blinks for that second. The host enforces it with its own
   clock, so every player sees the same result.
 
+**D30 — Difficulty pass (2026-12-16, Paul asked for it; every number here is reversible).**
+The old star lines came from an autopilot with perfect aim (it reached layer 6
+in 62 seconds on Level 1). No person has been measured yet, so these changes
+lower the skill the game asks for before any numbers are tuned further.
+- **Orbit flying is the default** (Settings → Flying → Orbit or Free). A and D
+  circle the core, Space and Shift go over and under it up to 60° of latitude,
+  and W and S move in and out. The view turns with the plane, so the core stays
+  where it was under the crosshair; the mouse still aims freely. Free flying is
+  the old six-way control. Double-tap Space and Shift swoops are off in orbit.
+- **Covered sides lock (Survival and the tutorial only).** A side is every core
+  face pointing one of the six ways. When outside air reaches none of them, the
+  loose blocks sitting on those faces turn pale and can't be broken by meteors,
+  nibblers or your own blaster until the layer seals (`G.lockSides`, `G.locked`).
+  Versus and Containment are unchanged, because breaking blocks is the game there.
+- **One button.** With a meteor or nibbler under the crosshair (and nothing
+  solid in front of it), left click fires the blaster with a little lead, and
+  the crosshair turns coral. Right click still blasts anywhere.
+- **Seals add time.** Every level starts at 90 seconds and each seal adds 15
+  (`time`, `sealTime` in `levels.js`). Two seals give the old two minutes.
+- **Level 1 stars are 420, 1,560 and 4,200**, which is two, three and four
+  layers without the clean bonus. Levels 2 and 3 keep 1,500, 4,000 and 9,000.
+- **Modifiers.** They start at layer 3 on Level 1 (`modFrom`). Two helpful ones
+  were added: a Calm layer (waves half as often) and a Sturdy layer (meteors
+  smash half as far).
+- **Skills arrive with the levels.** The tutorial is three steps: circle the
+  core, place a block, seal a layer. The dash unlocks when Level 2 opens, and
+  the swoop and shockwave when Level 3 opens (`skill()` in `main.js`). Each
+  shows a one-time notice at the start of a round. Blasting is taught by the
+  first wave's notice on Level 1.
+- **Not done:** no person has played this build. The autopilot ignores orbit
+  flying and the skill gates, so its runs say nothing about the new difficulty.
+  Three first-time players on Level 1 is the measurement to take next.
+
 ## Modes (pitch → plan)
 
 | Mode | Status |

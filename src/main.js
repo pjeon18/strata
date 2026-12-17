@@ -193,8 +193,27 @@ function reanalyze() {
   S.a = G.analyze();
   // versus guests never seal on their own: the host's seal op decides
   if (S.a.exposedFaces === 0 && G.looseCount > 0 && !(S.game === 'versus' && !V.isHost)) return sealLayer();
+  if (solo()) lockBeat(G.lockSides(S.a));
   B.sync(S.t);
   hudSeal();
+}
+const solo = () => S.game === 'survival' || S.game === 'tutorial';
+// Solo flying skills arrive with the levels: the dash once Level 2 is open,
+// the swoop and the shockwave once Level 3 is. Versus, Containment and the
+// autopilot always have everything.
+const skill = k => !solo() || S.auto || bestStars(k === 'dash' ? 1 : 2) >= 1;
+// A covered side locks: its blocks flash, turn pale and stop breaking, and a
+// ring leaves that side of the core.
+function lockBeat(got) {
+  if (!got.length) return;
+  for (const { d, cells } of got) {
+    for (const i of cells) B.seal(i, S.t, 0);
+    const n = new THREE.Vector3(...G.D6[d]);
+    FX.ring(n.clone().multiplyScalar(G.reach * 0.6 + 0.6), n, 0xffffff, G.reach + 2.2, 0.5);
+  }
+  let count = 0;
+  for (let d = 0; d < 6; d++) count += (G.lockedSides >> d) & 1;
+  if (S.mode === 'play') { sfx.pickup(); if (!S.auto) HUD.pop(`Side locked · ${count} of 6`); }
 }
 
 function newRound(game = S.game) {
@@ -215,13 +234,15 @@ function newRound(game = S.game) {
   energy.reset();
   // the daily run draws its meteors and modifiers from today's seed
   S.rng = L.seed ? seeded(L.seed) : Math.random; T.setRand(L.seed ? S.rng : null);
-  S.mod = null; S.charge = 0; applyMod(); HUD.wave(0, S.game === 'survival');
+  S.mod = null; S.charge = 0; applyMod(); HUD.wave(0, S.game === 'survival' && skill('wave'));
   if (game === 'containment') addBot();
   if (game !== 'versus') { recolorShip(-1); HUD.versusHud(false); }
   hudGame();
   yaw = 0; pitch = 0;
   // start close: the first core is a single block
   pilot.reset(new THREE.Vector3(0, 1, 7.5), new THREE.Vector3(0, 0, -1));
+  // orbit flying starts with the crosshair on the core
+  if (prefs.flight === 'orbit') [yaw, pitch] = aimAtCore(pilot.pos, 0);
   camPos.set(0, 2.5, 12.5);
   reanalyze(); hudIntegrity(); HUD.slot(null);
   S.tut = game === 'tutorial' ? { n: 0, t: 0, cleared: 0, over: false, turned: 0, flown: 0, placed: 0, dashes: 0, swoops: 0, again: 0 } : null;
@@ -266,13 +287,16 @@ function sealLayer() {
   HUD.bump();
   S.integrity = Math.min(3, S.integrity + 1);
   // each seal charges the shockwave a third, and the next layer may roll a rule
-  if (S.game === 'survival') { S.charge = Math.min(3, S.charge + 1); HUD.wave(S.charge, true); if (S.charge === 3) setTimeout(() => notice('Shockwave ready. Press R to clear the sky.', 'lilac'), 1800); }
+  if (S.game === 'survival' && skill('wave')) { S.charge = Math.min(3, S.charge + 1); HUD.wave(S.charge, true); if (S.charge === 3) setTimeout(() => notice('Shockwave ready. Press R to clear the sky.', 'lilac'), 1800); }
+  // and puts time back on the clock
+  const more = S.game === 'survival' && !S.ending ? S.level.sealTime || 0 : 0;
+  S.left += more;
   rollMod();
   S.slow = 0.32; S.flash = 0.55; S.shake = Math.max(S.shake, 0.55);
   // the shockwave knocks nibblers off
   for (const d of [...T.drones]) T.hitTest(d.pos, 1, kill);
   sfx.seal();
-  if (S.mode === 'play') HUD.callout('Sealed!', clean ? `+${pts.toLocaleString()} · Clean ×1.5` : `+${pts.toLocaleString()}`, 'good');
+  if (S.mode === 'play') HUD.callout('Sealed!', `+${pts.toLocaleString()}${clean ? ' · Clean ×1.5' : ''}${more ? ` · +${more} s` : ''}`, 'good');
   hudSeal(); hudIntegrity();
 }
 // versus: the layer's points split by who built it
@@ -295,16 +319,20 @@ const MODS = {
   fragile: { name: 'Fragile layer', text: 'Meteors smash twice as far.' },
   rush: { name: 'Rush layer', text: 'Meteors fly a third faster.' },
   storm: { name: 'Storm layer', text: 'Waves come twice as often.' },
+  calm: { name: 'Calm layer', text: 'Waves come half as often.' },
+  sturdy: { name: 'Sturdy layer', text: 'Meteors smash half as far.' },
 };
+const waveGap = () => S.level.every * (S.mod === 'storm' ? 0.55 : S.mod === 'calm' ? 2 : 1);
 function rollMod() {
   if (S.game !== 'survival') return;
+  if (S.layer < (S.level.modFrom || 2)) { S.mod = null; return applyMod(); }
   const keys = Object.keys(MODS);
   S.mod = S.rng() < 0.45 ? null : keys[Math.floor(S.rng() * keys.length)];
   applyMod();
   if (S.mod) setTimeout(() => S.mode === 'play' && notice(`${MODS[S.mod].name}. ${MODS[S.mod].text}`, 'lilac'), 1300);
 }
 function applyMod() {
-  T.mods.smash = S.mod === 'fragile' ? 2 : 1;
+  T.mods.smash = S.mod === 'fragile' ? 2 : S.mod === 'sturdy' ? 0.5 : 1;
   T.mods.speed = S.mod === 'rush' ? 1.35 : 1;
   if (S.mod === 'storm') S.waveT = Math.min(S.waveT, S.level.every * 0.55);
   HUD.modMeter(S.mod);
@@ -314,7 +342,7 @@ function applyMod() {
 // Three seals fill it; R (or the Wave button) sends a ring out from the core
 // that breaks every meteor and nibbler within reach.
 function shockwave() {
-  if (S.game !== 'survival' || S.charge < 3 || S.mode !== 'play') return;
+  if (S.game !== 'survival' || S.charge < 3 || S.mode !== 'play' || !skill('wave')) return;
   S.charge = 0; HUD.wave(0, true); used('wave');
   const R = Math.cbrt(G.coreCount) * 0.8 + 20;
   // every meteor in the sky breaks; the rings show it leaving the core
@@ -627,7 +655,7 @@ function used(id) {
   if (!id || usedSet.has(id) || S.auto) return;
   usedSet.add(id); HUD.usedKey(id);
   try { localStorage.setItem('strata-used', JSON.stringify([...usedSet])); } catch {}
-  if (CORE_KEYS.every(k => usedSet.has(k))) setTimeout(HUD.retireKeys, 1200);
+  if (CORE_KEYS.every(k => usedSet.has(k) || ((k === 'dash' || k === 'swoop') && !skill(k)))) setTimeout(HUD.retireKeys, 1200);
 }
 HUD.mute(isMuted(), toggleMute);
 
@@ -651,7 +679,19 @@ function start(game = S.game) {
     newRound(game); setMode('play');
     // three, two, one: you can fly and aim, but the clock, waves and bots wait
     if (game !== 'tutorial') { S.count = 3; countBeat(3); }
+    if (game === 'survival') {
+      const tip = fresh('dash') ? 'New: press Q to dash. While you dash, meteors pass straight through you.'
+        : fresh('swoop') ? 'New: double-tap A or D to swoop to the next side. Three seals charge a shockwave on R.' : null;
+      if (tip) setTimeout(() => S.mode === 'play' && notice(tip, 'lilac'), 4200);
+    }
   });
+}
+// true the first time a round starts with this skill unlocked
+function fresh(k) {
+  try {
+    if (!skill(k) || localStorage.getItem(`strata-new-${k}`)) return false;
+    localStorage.setItem(`strata-new-${k}`, '1'); return true;
+  } catch { return false; }
 }
 function countBeat(n) {
   if (n > 0) { HUD.callout(String(n), '', 'good'); sfx.tick(); } else { HUD.callout('Go!', '', 'good'); sfx.select(); sfx.dashReady(); }
@@ -921,12 +961,64 @@ function fly(dt) {
   } else {
     swoopCamera();
     aimFwd(F); R.set(Math.cos(yaw), 0, -Math.sin(yaw));
-    wishFromKeys(wishV);
+    // orbit: how far the mouse has turned the view away from the core
+    const orbit = prefs.flight === 'orbit' && !pilot.swooping, base = orbit ? aimAtCore(pilot.pos, yaw) : null;
+    wishDir(wishV, false);
     pilot.update(dt, wishV, F, R);
+    if (orbit) orbitFollow(dt, yaw - base[0], pitch - base[1]);
     swoopCamera();
   }
   chaseCamera(dt);
   aimFwd(F);
+}
+
+// Orbit flying (the default): A and D circle the core, Space and Shift go
+// over and under it, W and S move in and out, and the view turns with you so
+// the core stays where you were aiming. Free flying is the old six-way
+// control and is a setting.
+const POLE = 1.05, rad = new THREE.Vector3(), tanV = new THREE.Vector3(), latV = new THREE.Vector3();
+const latOf = p => Math.asin(THREE.MathUtils.clamp(p.y / (p.length() || 1), -1, 1));
+const heldIn = () => (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + (stickState ? stickState.sy : 0);
+// radial: include W and S as a push toward or away from the core (a dash uses it)
+function wishDir(out, radial) {
+  if (prefs.flight !== 'orbit') return wishFromKeys(out);
+  rad.copy(pilot.pos); if (rad.lengthSq() < 1e-6) rad.set(0, 0, 1); rad.normalize();
+  tanV.set(rad.z, 0, -rad.x); if (tanV.lengthSq() < 0.02) tanV.copy(R); tanV.normalize();
+  latV.set(0, 1, 0).addScaledVector(rad, -rad.y); if (latV.lengthSq() < 1e-4) latV.set(0, 0, 0); else latV.normalize();
+  const side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + (stickState ? stickState.sx : 0);
+  let up = (keys.has('Space') ? 1 : 0) - (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1 : 0);
+  const lat = Math.asin(rad.y);
+  if ((lat > POLE && up > 0) || (lat < -POLE && up < 0)) up = 0;
+  out.set(0, 0, 0).addScaledVector(tanV, side).addScaledVector(latV, up);
+  if (radial) out.addScaledVector(rad, -heldIn());
+  if (out.lengthSq() > 1) out.normalize();
+  // close in, a full-speed circle is too quick to aim from, so it eases with distance
+  return radial ? out : out.multiplyScalar(THREE.MathUtils.clamp(0.5 + pilot.pos.length() / 36, 0.6, 1));
+}
+function orbitFollow(dt, offY, offP) {
+  if (dt <= 0) return;
+  const p = pilot.pos;
+  if (pilot.dashing || pilot.swooping || pilot.stun > 0) S.orbitR = p.length();
+  else {
+    // hold the distance you chose, clear of everything built so far
+    S.orbitR = THREE.MathUtils.clamp((S.orbitR || p.length()) - heldIn() * 9 * dt, G.reach + 4.5, 38);
+    const r = p.length() || 1;
+    p.setLength(r + (S.orbitR - r) * (1 - Math.exp(-7 * dt)));
+    // stop short of the poles, where left and right stop meaning anything
+    const l = latOf(p);
+    if (Math.abs(l) > POLE) {
+      const r1 = p.length(), k = Math.cos(POLE) * r1 / (Math.hypot(p.x, p.z) || 1);
+      p.set(p.x * k, Math.sign(l) * Math.sin(POLE) * r1, p.z * k);
+      rad.copy(p).normalize(); latV.set(0, 1, 0).addScaledVector(rad, -rad.y).normalize();
+      pilot.vel.addScaledVector(latV, -pilot.vel.dot(latV));
+    }
+    rad.copy(p).normalize(); pilot.vel.addScaledVector(rad, -pilot.vel.dot(rad));
+    pilot.mesh.position.copy(p);
+  }
+  if (pilot.swooping) return;
+  // wherever you moved to, the core sits where it did under the crosshair
+  const [y1, p1] = aimAtCore(p, yaw - offY);
+  yaw = y1 + offY; pitch = THREE.MathUtils.clamp(p1 + offP, -1.45, 1.45);
 }
 
 function wishFromKeys(out) {
@@ -941,8 +1033,9 @@ function wishFromKeys(out) {
 // Dash (Q): toward the keys you're holding, or where you're looking. Hold
 // Shift or Space with it to drop under or pop over the core.
 function dash() {
+  if (!skill('dash')) return;
   aimFwd(F); R.set(Math.cos(yaw), 0, -Math.sin(yaw));
-  const dir = wishFromKeys(new THREE.Vector3());
+  const dir = wishDir(new THREE.Vector3(), true);
   if (dir.lengthSq() < 0.01) dir.copy(F);
   if (!pilot.tryDash(dir, R)) { if (pilot.stun <= 0) noAmmo(); return; }
   S.dodged = false;
@@ -984,7 +1077,9 @@ function doubleTap(code, now) {
 const AXES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(a => new THREE.Vector3(...a));
 const swoopAim = { y0: 0, dy: 0, p0: 0, p1: 0 };
 function swoop(way) {
-  if (pilot.swooping || pilot.dashing) return;
+  if (pilot.swooping || pilot.dashing || !skill('swoop')) return;
+  // orbit flying already goes over and under on Space and Shift
+  if (prefs.flight === 'orbit' && (way === 'up' || way === 'down')) return;
   aimFwd(F); R.set(Math.cos(yaw), 0, -Math.sin(yaw)); U.crossVectors(R, F);
   const want = (way === 'left' || way === 'right' ? R : U).clone().multiplyScalar(way === 'left' || way === 'down' ? -1 : 1);
   const from = pilot.pos.clone().normalize();
@@ -1051,13 +1146,13 @@ function dashTrail() {
 }
 
 // the blaster: bolt, cross bolt or laser, by loadout; costs energy
-function trySecondary(dt, aimHit) {
+function trySecondary(dt, aimHit, at) {
   const L = LOADOUTS[S.loadout].blast;
   S.blastCD -= dt;
   if (S.blastCD > 0 || pilot.stun > 0) return;
   if (!energy.use(L.cost)) return noAmmo();
   used('blast'); S.fired++;
-  const aimPt = camera.position.clone().addScaledVector(F, aimHit ? aimHit.t : 60);
+  const aimPt = at || camera.position.clone().addScaledVector(F, aimHit ? aimHit.t : 60);
   const from = pilot.nose(), dir = aimPt.sub(from).normalize();
   const vs = S.game === 'versus', team = vs ? S.team : undefined, seat = vs ? S.seat : -1, guest = vs && !V.isHost;
   if (L.kind === 'laser') fireLaser(from, dir, team, seat, guest);
@@ -1099,11 +1194,14 @@ function buildGuns(dt) {
   const L = LOADOUTS[S.loadout];
   const kind = S.fx.big > 0 ? 'big' : L.build.pattern;
   const tgt = aimTarget(camera.position, F);
-  HUD.cross(!!tgt);
-  showGhost(tgt && !S.auto ? (kind === 'single' ? [[tgt.x, tgt.y, tgt.z]] : cellsFor(tgt, kind)) : []);
+  // one button: with a meteor or nibbler under the crosshair, it blasts
+  const foe = S.auto ? null : threatAimed();
+  HUD.cross(!!tgt || !!foe, !!foe);
+  showGhost(tgt && !foe && !S.auto ? (kind === 'single' ? [[tgt.x, tgt.y, tgt.z]] : cellsFor(tgt, kind)) : []);
   if (!S.auto) {
     S.fireCD -= dt;
-    if (mouseL && S.fireCD <= 0 && tgt && pilot.stun <= 0) {
+    if (mouseL && foe) trySecondary(dt, null, foe);
+    else if (mouseL && S.fireCD <= 0 && tgt && pilot.stun <= 0) {
       const cost = kind === 'big' ? 6 : L.build.cost;
       if (energy.use(cost)) {
         fireBuild(pilot.nose(), tgt, 0, kind);
@@ -1112,8 +1210,26 @@ function buildGuns(dt) {
       } else noAmmo();
     }
     if (mouseR) trySecondary(dt, G.raycast(camera.position, F, 60));
-    else S.blastCD -= dt;
+    else if (!(mouseL && foe)) S.blastCD -= dt;
   }
+}
+// The threat the crosshair is on, if nothing solid is in front of it: returns
+// the point to shoot at, led by how far the rock moves while the bolt flies.
+const foeV = new THREE.Vector3();
+function threatAimed() {
+  const o = camera.position, wall = G.raycast(o, F, 70);
+  let best = null, bd = 1e9;
+  const look = (pos, r, vel) => {
+    foeV.copy(pos).sub(o);
+    const along = foeV.dot(F);
+    if (along < 2 || along > 70 || along > bd || (wall && wall.t < along - r)) return;
+    const off = Math.sqrt(Math.max(0, foeV.lengthSq() - along * along));
+    if (off > r + 0.5 + along * 0.035) return;
+    bd = along; best = pos.clone(); if (vel) best.addScaledVector(vel, along / 75);
+  };
+  for (const m of T.meteors) look(m.pos, m.K.r, m.vel);
+  for (const d of T.drones) look(d.pos, 0.5, null);
+  return best;
 }
 
 function survive(dt) {
@@ -1134,9 +1250,9 @@ function survive(dt) {
     const ramp = Math.min(1, 0.3 + S.time / 70), lo = Math.max(1, Math.round(LV.size[0] * ramp)), hi = Math.max(lo, Math.round(LV.size[1] * ramp));
     const n = lo + Math.floor(S.rng() * (hi - lo + 1));
     for (let k = 0; k < n; k++) S.queue.push({ at: k * 0.45, kind: pickKind(LV.mix, S.rng) });
-    S.waveT = LV.every * (S.mod === 'storm' ? 0.55 : 1);
+    S.waveT = waveGap();
     sfx.warn();
-    notice(n > 1 ? `Wave ${S.wave} · ${n} meteors` : `Wave ${S.wave} · 1 meteor`, 'lilac');
+    notice(!usedSet.has('blast') && !S.auto ? 'A meteor is coming. Aim at it and click to blast it.' : n > 1 ? `Wave ${S.wave} · ${n} meteors` : `Wave ${S.wave} · 1 meteor`, 'lilac');
   }
   for (let k = S.queue.length - 1; k >= 0; k--) {
     const q = S.queue[k]; q.at -= dt;
@@ -1162,21 +1278,20 @@ function threats(dt) {
 // First flight: one instruction at a time, each cleared by doing it. Nothing
 // can be lost here: there's no clock and meteors don't crack the core.
 const TUTORIAL = [
-  { text: 'Move the mouse to look around.', keys: ['Mouse'], done: u => u.turned > 1.4 },
-  { text: 'Fly with W, A, S and D. Space climbs and Shift drops.', keys: ['W', 'A', 'S', 'D', 'Space', 'Shift'], done: u => u.flown > 7 },
-  { text: 'Point at the core and left-click to stick a block on it.', keys: ['Left click'], done: u => u.placed > 0 || S.sealed > 0 },
-  { text: 'Cover all six faces of the core. When no sky can reach it, the layer seals. Orange rings mark the last gaps.', keys: ['Left click'], done: () => S.sealed > 0 },
-  { text: 'Press Q to dash. While you dash, meteors and shots pass straight through you.', keys: ['Q'], done: u => u.dashes > 0 },
-  { text: 'Double-tap D to swoop round to the next face. Double-tap Space to swoop over the top.', keys: ['D D', 'Space Space'], done: u => u.swoops > 0 },
-  { text: 'A meteor is falling toward the core. Follow the arrow and right-click to blast it.', keys: ['Right click'], enter: () => T.spawnMeteor(5, 'slow'), done: () => S.meteorsDown > 0 },
+  { text: () => prefs.flight === 'orbit' ? 'Hold A or D to circle the core. Space takes you over the top and Shift takes you underneath.' : 'Fly with W, A, S and D. Space climbs and Shift drops. Move the mouse to look around.',
+    keys: () => prefs.flight === 'orbit' ? ['A', 'D', 'Space', 'Shift'] : ['W', 'A', 'S', 'D', 'Space', 'Shift'], done: u => u.flown > 9 },
+  { text: 'Point at the core with the mouse and click to stick a block on it.', keys: ['Mouse', 'Click'], done: u => u.placed > 0 || S.sealed > 0 },
+  { text: 'Cover all six sides of the core. When no sky can reach it, the layer seals. Orange rings mark the gaps.', keys: ['Click'], done: () => S.sealed > 0 },
 ];
+// The dash, the swoop and blasting are taught later, in play, when each arrives.
+const say = v => (typeof v === 'function' ? v() : v);
 const tutored = () => { try { return !!localStorage.getItem('strata-tutored'); } catch { return true; } };
 const markTutored = () => { try { localStorage.setItem('strata-tutored', '1'); } catch {} };
 function tutStep(n) {
   const u = S.tut, st = TUTORIAL[n];
   Object.assign(u, { n, t: 0, cleared: 0 });
   st.enter?.();
-  HUD.tutor({ n, total: TUTORIAL.length, text: st.text, keys: st.keys });
+  HUD.tutor({ n, total: TUTORIAL.length, text: say(st.text), keys: say(st.keys) });
 }
 function tutor(dt) {
   buildGuns(dt);
@@ -1192,7 +1307,7 @@ function tutor(dt) {
   // a beat on screen before it can clear, then a beat to see the tick
   if (!u.cleared && u.t > 0.8 && st.done(u)) {
     u.cleared = 1e-4; sfx.pickup();
-    HUD.tutor({ n: u.n, total: TUTORIAL.length, text: st.text, keys: st.keys, done: true });
+    HUD.tutor({ n: u.n, total: TUTORIAL.length, text: say(st.text), keys: say(st.keys), done: true });
   } else if (u.cleared && (u.cleared += dt) > 1.1) {
     if (u.n + 1 < TUTORIAL.length) tutStep(u.n + 1); else tutDone();
   }
@@ -1471,7 +1586,8 @@ const accuracy = () => (S.fired ? `${Math.min(100, Math.round((S.landed / S.fire
 
 // ---------- hud ----------
 function hudGame() {
-  HUD.keys(S.game, usedSet);
+  HUD.keys(S.game, usedSet, { dash: skill('dash'), swoop: skill('swoop'), wave: skill('wave') });
+  document.body.classList.toggle('no-dash', !skill('dash'));
   if (CORE_KEYS.every(k => usedSet.has(k))) HUD.retireKeys();
   HUD.clock(S.game === 'tutorial' ? null : clock(S.game === 'containment' ? 0 : S.level.time));
   HUD.tab(null);

@@ -80,7 +80,7 @@ export function tab(text, tone = 'lilac') {
   if (text) el.textContent = text;
 }
 
-export const cross = on => $('cross').classList.toggle('on', on);
+export const cross = (on, foe = false) => { $('cross').classList.toggle('on', on); $('cross').classList.toggle('foe', foe); };
 export function kick() {
   const c = $('cross'); c.classList.remove('kick'); void c.offsetWidth; c.classList.add('kick');
 }
@@ -159,10 +159,12 @@ export function ammo(frac, { charging, empty, infinite }) {
 // The key hints along the bottom. Each one dims once you've used that
 // control; when every flying and shooting control has been used, the whole
 // bar fades away (H brings it back).
-export function keys(game, used) {
+export function keys(game, used, has = { dash: true, swoop: true, wave: true }) {
   const k = (id, key, label) => `<span data-k="${id}" class="${used.has(id) ? 'used' : ''}"><kbd>${key}</kbd>${label}</span>`;
-  $('keys').innerHTML = [k('aim', 'Mouse', 'Aim'), k('fly', 'WASD', 'Fly'), k('up', 'Space', 'Up'), k('down', 'Shift', 'Down'), k('dash', 'Q', 'Dash'), k('swoop', 'Tap twice', 'Swoop'),
-    ...(game === 'containment' ? [k('blast', 'Click', 'Blast')] : [k('place', 'Left', 'Place'), k('blast', 'Right', 'Blast')]), k('item', 'E', 'Item'), ...(game === 'survival' ? [k('wave', 'R', 'Wave')] : []), k('hide', 'H', 'Hide')].join('');
+  // solo: one click builds on the core and blasts a meteor
+  const one = game === 'survival' || game === 'tutorial';
+  $('keys').innerHTML = [k('aim', 'Mouse', 'Aim'), k('fly', 'WASD', 'Fly'), k('up', 'Space', 'Up'), k('down', 'Shift', 'Down'), ...(has.dash ? [k('dash', 'Q', 'Dash')] : []), ...(has.swoop ? [k('swoop', 'Tap twice', 'Swoop')] : []),
+    ...(game === 'containment' ? [k('blast', 'Click', 'Blast')] : one ? [k('place', 'Click', 'Build'), k('blast', 'Click a meteor', 'Blast')] : [k('place', 'Left', 'Place'), k('blast', 'Right', 'Blast')]), k('item', 'E', 'Item'), ...(game === 'survival' && has.wave ? [k('wave', 'R', 'Wave')] : []), k('hide', 'H', 'Hide')].join('');
 }
 export function usedKey(id) { const el = $('keys').querySelector(`[data-k="${id}"]`); if (el) el.classList.add('used'); }
 export const retireKeys = () => $('keys').classList.add('retired');
@@ -271,10 +273,10 @@ function band(id, meta, text) {
 }
 
 const MODES = {
-  survival: ['1 player · 3 levels', 'Shoot blocks onto the core until it is completely covered. That seals the layer and scores points. Each level lasts two minutes, and your final score decides how many stars you earn.'],
+  survival: ['1 player · 3 levels', 'Shoot blocks onto the core until it is completely covered. That seals the layer and scores points. You start with 90 seconds and every sealed layer adds 15 more, and your final score decides how many stars you earn.'],
   versus: ['2 to 4 players · online', 'Two teams build on the same core. When a layer seals, its points go to each team by how many of its blocks they placed. Break the other team’s blocks and stun their pilots. Empty seats can be filled with bots.'],
   containment: ['1 player · endless', 'Builder bots are trying to grow the core. Shoot them and the blocks they place. If they seal seven layers, the core goes critical and the run ends.'],
-  how: ['Controls and rules', 'Use your mouse to look around and WASD to fly. Space rises, Shift sinks and Q dashes. Double-tap a direction to swoop round to the next face of the core. Left click places a block and right click fires your blaster. Open this for the three rules that matter.'],
+  how: ['Controls and rules', 'Use your mouse to aim. A and D circle the core, and Space and Shift take you over and under it. Click to place a block, or to blast a meteor you are aiming at. Open this for the three rules that matter.'],
   settings: ['Your setup', 'Change mouse sensitivity, turn on inverted aiming, set the music and effects volume, tone down screen shake or switch to faster graphics.'],
 };
 export function menu(onPick, onSelect) {
@@ -343,8 +345,8 @@ export function result({ big, unit, record, cols, total, stars, next, nextLevel,
 // How to play: the three rule cards are static; the controls row is filled here
 export function how(onBack) {
   const k = (key, label) => `<span><kbd>${key}</kbd>${label}</span>`;
-  $('controls').innerHTML = [k('Mouse', 'Aim'), k('W A S D', 'Fly'), k('Space', 'Rise'), k('Shift', 'Sink'), k('Q', 'Dash'), k('A A / D D', 'Swoop to the next face'), k('Space Space / Shift Shift', 'Swoop over or under'),
-    k('Left click', 'Place a block'), k('Right click', 'Blaster'), k('E', 'Use a power-up'), k('Esc', 'Pause')].join('');
+  $('controls').innerHTML = [k('Mouse', 'Aim'), k('A / D', 'Circle the core'), k('Space / Shift', 'Go over or under'), k('W / S', 'Move closer or further'), k('Click', 'Place a block, or blast a meteor you aim at'),
+    k('Right click', 'Blaster'), k('Q', 'Dash, from Level 2'), k('A A / D D', 'Swoop to the next side, from Level 3'), k('R', 'Shockwave, from Level 3'), k('E', 'Use a power-up'), k('Esc', 'Pause')].join('');
   $('how').querySelector('[data-back]').onclick = onBack;
   addEventListener('keydown', e => { if (!$('how').classList.contains('hidden') && (e.code === 'Escape' || e.code === 'Backspace')) onBack(); });
 }
@@ -367,9 +369,10 @@ export function settings(prefs, set, onBack) {
   const inv = $('setInvert'), cb = $('setCb');
   inv.onchange = () => set('invert', inv.checked);
   cb.onchange = () => set('cb', cb.checked);
-  const segs = [...$('setQuality').querySelectorAll('button')];
-  const paintQ = () => segs.forEach(b => b.classList.toggle('on', b.dataset.q === prefs.quality));
+  const segs = [...$('setQuality').querySelectorAll('button')], fly = [...$('setFlight').querySelectorAll('button')];
+  const paintQ = () => { segs.forEach(b => b.classList.toggle('on', b.dataset.q === prefs.quality)); fly.forEach(b => b.classList.toggle('on', b.dataset.f === prefs.flight)); };
   segs.forEach(b => { b.onclick = () => { set('quality', b.dataset.q); paintQ(); }; });
+  fly.forEach(b => { b.onclick = () => { set('flight', b.dataset.f); paintQ(); }; });
   const sync = () => { syncs.forEach(f => f()); inv.checked = prefs.invert; cb.checked = prefs.cb; paintQ(); };
   sync();
   $('settingsBack').onclick = onBack;

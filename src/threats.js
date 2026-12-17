@@ -147,8 +147,9 @@ export function update(dt, t, hooks, shipPos, onShipHit) {
   for (let k = drones.length - 1; k >= 0; k--) {
     const d = drones[k];
     d.bob += dt;
-    if (d.target < 0 || G.cells[d.target] !== G.LOOSE) {
-      const loose = G.looseCells();
+    if (d.target < 0 || G.cells[d.target] !== G.LOOSE || G.locked[d.target]) {
+      // locked blocks are too hard to chew
+      const loose = G.looseCells().filter(i => !G.locked[i]);
       d.target = -1; d.perch = null; d.chew = 0;
       if (loose.length) {
         // nearest loose block, so they work along your shell
