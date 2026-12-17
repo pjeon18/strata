@@ -27,7 +27,7 @@ const rockGeos = [11, 23, 37].map(seed => {
   g.computeVertexNormals();
   return g;
 });
-const rockMats = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, paint(v.color, { roughness: 0.85, rim: 0.35, rimColor: 0xffc08a, flatShading: true })]));
+const rockMats = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, paint(v.color, { roughness: 0.85, rim: 0.35, rimColor: 0xffc08a, flatShading: true, veins: k === 'fast' ? 0xffd27a : 0xff8a3d })]));
 // heat trail: one cone, hot and opaque at the rock, thinning to nothing behind
 const trailGeo = new THREE.ConeGeometry(1, 1, 18, 1, true).translate(0, 0.5, 0);
 const trailMat = new THREE.ShaderMaterial({

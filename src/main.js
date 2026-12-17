@@ -11,6 +11,8 @@ import * as Items from './items.js';
 import * as AI from './builder.js';
 import { PAL, Post, sky, sea, islands, clouds, lights, fxOnly, paint, life, SEA_Y } from './look.js';
 import { buildShip, Pilot, DASH, SWOOP, flashShip, updateFlashes } from './ship.js';
+import { Trail } from './trails.js';
+import * as Hangar from './hangar.js';
 import { sfx, isMuted, setMuted, startMusic, musicLevel, musicState, muffle, engine, whistle, musicLift } from './audio.js';
 import { LEVELS, pickKind, starsFor, bestStars, saveStars, daily, seeded, PLANES, totalStars } from './levels.js';
 import { LOADOUTS, Energy, pattern, tempo } from './weapons.js';
@@ -63,6 +65,9 @@ function updateBeacons(t) {
 }
 const shipMesh = buildShip(); scene.add(shipMesh);
 const pilot = new Pilot(shipMesh);
+// vapour off each wingtip
+const trails = [new Trail(), new Trail()];
+for (const t of trails) scene.add(t.mesh);
 // Shield: a soap-bubble shell, nearly clear facing you and bright at the rim,
 // with faint bands drifting over it. A hit sends a ripple out from where it landed.
 const shieldMat = new THREE.ShaderMaterial({
@@ -198,10 +203,10 @@ function reanalyze() {
   hudSeal();
 }
 const solo = () => S.game === 'survival' || S.game === 'tutorial';
-// Solo flying skills arrive with the levels: the dash once Level 2 is open,
-// the swoop and the shockwave once Level 3 is. Versus, Containment and the
-// autopilot always have everything.
-const skill = k => !solo() || S.auto || bestStars(k === 'dash' ? 1 : 2) >= 1;
+// The dash is there from the first run. The swoop and the shockwave arrive
+// once Level 3 is open. Versus, Containment and the autopilot always have
+// everything.
+const skill = k => k === 'dash' || !solo() || S.auto || bestStars(2) >= 1;
 // A covered side locks: its blocks flash, turn pale and stop breaking, and a
 // ring leaves that side of the core.
 function lockBeat(got) {
@@ -225,6 +230,7 @@ function newRound(game = S.game) {
   T.clear(); FX.clear(); Items.clear(); B.clearCracks();
   const L = S.level;
   S.kick.set(0, 0, 0);
+  for (const t of trails) t.clear();
   pilot.mesh.visible = true;
   Object.assign(S, { score: 0, shown: 0, layer: 1, sealed: 0, integrity: 3, slow: 0, shake: 0, flash: 0, ending: 0, stop: 0, fovKick: 0, dashN: 2, immune: 0,
     crit: 0, time: 0, downed: 0, botT: 35, cemented: 0, meteorsDown: 0, cleared: 0,
@@ -290,7 +296,7 @@ function sealLayer() {
   if (S.game === 'survival' && skill('wave')) { S.charge = Math.min(3, S.charge + 1); HUD.wave(S.charge, true); if (S.charge === 3) setTimeout(() => notice('Shockwave ready. Press R to clear the sky.', 'lilac'), 1800); }
   // and puts time back on the clock
   const more = S.game === 'survival' && !S.ending ? S.level.sealTime || 0 : 0;
-  S.left += more;
+  S.left += more; if (more && S.mode === 'play') HUD.clockAdd(`+${more}`);
   rollMod();
   S.slow = 0.32; S.flash = 0.55; S.shake = Math.max(S.shake, 0.55);
   // the shockwave knocks nibblers off
@@ -413,7 +419,7 @@ function fireBuild(from, tgt, owner = 0, kind = 'single', seat = -1, visual = fa
   m.scale.setScalar(kind === 'big' ? 2 : kind === 'cross' ? 1.5 : 1);
   scene.add(m);
   shots.push({ kind: 'build', m, from: from.clone(), to, cells, owner, seat, visual, t: 0, dur: Math.max(0.05, from.distanceTo(to) / 80) });
-  if (seat === S.seat || (seat < 0 && !owner)) { sfx.fire(); HUD.kick(); if (S.mode === 'play') muzzle(from, kind === 'single' ? 0.26 : 0.4, 0.035); }
+  if (seat === S.seat || (seat < 0 && !owner)) { sfx.fire(); HUD.kick(); pilot.recoil(kind === 'single' ? 0.45 : 0.9); if (S.mode === 'play') muzzle(from, kind === 'single' ? 0.26 : 0.4, 0.035); }
   if (isVersusHost() && !visual) V.shot(seat, 'build', from, { x: tgt.x, y: tgt.y, z: tgt.z, n: tgt.n }, kind);
 }
 
@@ -422,7 +428,7 @@ function fireBlast(from, dir, area, team, seat = -1, visual = false) {
   m.quaternion.setFromUnitVectors(ZUP, dir);
   if (area) m.scale.setScalar(1.6);
   shots.push({ kind: 'blast', m, p: from.clone(), v: dir.clone().multiplyScalar(75), life: 0.7, area, team, seat, visual });
-  if (seat === S.seat || seat < 0) { sfx.blast(); HUD.kick(); if (S.mode === 'play') muzzle(from, 0.42, 0.09); }
+  if (seat === S.seat || seat < 0) { sfx.blast(); HUD.kick(); pilot.recoil(1); if (S.mode === 'play') muzzle(from, 0.42, 0.09); }
   if (isVersusHost() && !visual) V.shot(seat, 'bolt', from, dir.toArray());
 }
 
@@ -433,7 +439,7 @@ function fireBomb(from, dir, team, seat = -1, visual = false) {
   const ring = new THREE.Mesh(bombRingGeo, bombRingMat); m.add(ring);
   scene.add(m);
   shots.push({ kind: 'bomb', m, p: from.clone(), v: dir.clone().multiplyScalar(36), life: 1.6, team, seat, visual });
-  if (seat === S.seat || seat < 0) { sfx.blast(); HUD.kick(); if (S.mode === 'play') muzzle(from, 0.5, 0.15); }
+  if (seat === S.seat || seat < 0) { sfx.blast(); HUD.kick(); pilot.recoil(1.7); if (S.mode === 'play') muzzle(from, 0.5, 0.15); }
   if (isVersusHost() && !visual) V.shot(seat, 'bomb', from, dir.toArray());
 }
 function explode(p, team, seat, visual) {
@@ -538,6 +544,8 @@ function updateShots(dt) {
         const i = G.idx(x, y, z);
         if (G.place(x, y, z, s.owner)) {
           B.pop(i, S.t + placed * 0.02);
+          // the blocks it lands against take the knock
+          for (const [a, b, c] of G.D6) if (G.get(x + a, y + b, z + c) === G.LOOSE) B.bump(G.idx(x + a, y + b, z + c), S.t, 0.05);
           if (++placed === 1) S.lastPlace.set(x, y, z);
           if (isVersusHost()) V.placed(i, s.owner, s.seat);
         }
@@ -547,6 +555,10 @@ function updateShots(dt) {
         // theirs climbs too, lower and quieter: you can hear them closing in
         if (S.game === 'versus' ? s.seat !== S.seat : s.owner) sfx.botPlace(prog); else sfx.place(prog);
         FX.puff(s.to, 0xffffff, 3 + placed, 0.7, 0.32, 0.3);
+        // a quick ring facing the shooter and a few chips in the block's colour
+        const back = tmp.copy(s.from).sub(s.to).normalize();
+        FX.ring(s.to.clone().addScaledVector(back, 0.5), back, 0xffffff, 0.9 + placed * 0.12, 0.2);
+        FX.burst(s.to.clone().addScaledVector(back, 0.4), s.owner ? PAL.bot : PAL.mine, 3 + placed, 4.5, 0.1);
         if (S.tut && !s.owner) S.tut.placed += placed;
         if ((!s.owner && s.seat < 0) || (s.seat >= 0 && s.seat === S.seat)) used('place');
         reanalyze();
@@ -680,7 +692,7 @@ function start(game = S.game) {
     // three, two, one: you can fly and aim, but the clock, waves and bots wait
     if (game !== 'tutorial') { S.count = 3; countBeat(3); }
     if (game === 'survival') {
-      const tip = fresh('dash') ? 'New: press Q to dash. While you dash, meteors pass straight through you.'
+      const tip = fresh('dash') ? 'Press Q to dash. While you dash, meteors pass straight through you.'
         : fresh('swoop') ? 'New: double-tap A or D to swoop to the next side. Three seals charge a shockwave on R.' : null;
       if (tip) setTimeout(() => S.mode === 'play' && notice(tip, 'lilac'), 4200);
     }
@@ -799,9 +811,11 @@ function chaseCamera(dt) {
   camera.position.copy(camPos);
   camera.up.set(0, 1, 0);
   camera.lookAt(tmp.copy(camPos).add(F));
+  // the horizon leans a little with the bank
+  camera.rotateZ(-pilot.roll * 0.16 * prefs.shake);
   // super speed pulls the lens wide
   // a dash and recoil punch it briefly
-  const fov = prefs.fov + (S.fx.boost > 0 ? 14 : 0) + (pilot.dashing ? 9 : 0) + S.fovKick;
+  const fov = prefs.fov + (S.fx.boost > 0 ? 14 : 0) + (pilot.dashing ? 9 : 0) + Math.min(3.5, pilot.vel.length() * 0.2) + S.fovKick;
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * (1 - Math.exp(-12 * dt)); camera.updateProjectionMatrix(); }
 }
 
@@ -1138,10 +1152,19 @@ function kickoff(dir) {
 // Wingtip streaks while dashing or swooping: fine, mixed sizes, set just
 // behind the wing so they never sit between you and the camera. A dash adds
 // a few sparse puffs off the tail.
-function dashTrail() {
+function dashTrail(dt = 0) {
+  const b = pilot.mesh.userData.body, tips = pilot.mesh.userData.tips;
+  // vapour shows when the plane is working: banked over, fast, dashing or swooping
+  const sp = pilot.vel.length();
+  const pull = pilot.dashing || pilot.swooping ? 1 : THREE.MathUtils.clamp(Math.abs(pilot.roll) / 0.6 * 0.75 + Math.max(0, sp - 11) / 9, 0, 1) * (pilot.stun > 0 ? 0 : 1);
+  // in a barrel roll the tips would draw a ragged corkscrew, so there the
+  // vapour follows the plane's path with only its bank, as two clean streaks
+  const rolling = pilot.dashing || pilot.swooping, from = rolling ? pilot.mesh : b;
+  if (tips && dt > 0) {
+    pilot.mesh.updateWorldMatrix(true, true);
+    trails.forEach((t, k) => { tmp.copy(tips[k]); if (rolling) tmp.applyAxisAngle(ZUP, pilot.roll); t.update(dt, from.localToWorld(tmp), pull * pull, camera); });
+  }
   if (!pilot.dashing && !pilot.swooping) return;
-  const b = pilot.mesh.userData.body;
-  for (const s of [-1, 1]) FX.dot(b.localToWorld(tmp.set(s * 1.05, 0, -0.35)), 0xffffff, 0.04 + Math.random() * 0.05, pilot.swooping ? 0.38 : 0.26);
   if (pilot.dashing && Math.random() < 0.4) FX.dot(b.localToWorld(tmp.set((Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.3, -0.9)), 0xdff6ff, 0.06 + Math.random() * 0.1, 0.16);
 }
 
@@ -1175,7 +1198,7 @@ function popScore(p, text, size) {
 function play(dt) {
   fly(dt);
   closeCall();
-  dashTrail();
+  dashTrail(dt);
   blinkImmune(dt);
   if (pilot.dashN > S.dashN && dt > 0) sfx.dashReady();
   S.dashN = pilot.dashN;
@@ -1366,6 +1389,7 @@ function pickPlane(k) {
   planeIdx = k; sfx.select();
   try { localStorage.setItem('strata-plane', String(k)); } catch {}
   S.shipTeam = null; recolorShip(-1);
+  Hangar.setPlane(PLANES[planeIdx].accent, PLANES[planeIdx].ring);
   HUD.planes(PLANES, totalStars(), planeIdx, pickPlane);
 }
 function recolorShip(team) {
@@ -1597,6 +1621,7 @@ function hudSeal() {
   const covered = S.a.totalFaces - S.a.exposedFaces, c = S.game === 'containment';
   if (S.game === 'versus') return HUD.meter(covered, S.a.totalFaces, S.team === 1);
   HUD.meter(covered, S.a.totalFaces, c);
+  HUD.sides(G.lockedSides, solo());
   const where = S.level.id === 'daily' ? 'Daily' : `Level ${S.level.id}`;
   HUD.tag(c ? `Layer ${S.layer}` : S.game === 'tutorial' ? `Tutorial · Layer ${S.layer}` : `${where} · Layer ${S.layer}${S.mod ? ` · ${MODS[S.mod].name.split(' ')[0]}` : ''}`);
   if (S.mode !== 'play' || noticeT > 0) return;
@@ -1647,6 +1672,7 @@ function hudSlow() {
 let last = performance.now(), lastStep = 0, attractReset = 0;
 function frame(rdt) {
   lastStep = performance.now();
+  Hangar.update(rdt, S.mode === 'title' && S.screen === 'loadout');
   let dt = rdt;
   if (S.slow > 0) { S.slow -= rdt; dt *= 0.15; }
   if (S.stop > 0) { S.stop -= rdt; dt = 0; }
@@ -1730,6 +1756,7 @@ function warmUp() {
 
 S.shipTeam = null; recolorShip(-1);
 HUD.planes(PLANES, totalStars(), planeIdx, pickPlane);
+Hangar.init($('hangar')); Hangar.setPlane(PLANES[planeIdx].accent, PLANES[planeIdx].ring);
 
 const params = new URLSearchParams(location.search);
 const startGame = params.get('mode') === 'containment' ? 'containment' : 'survival';

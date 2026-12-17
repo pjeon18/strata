@@ -236,7 +236,7 @@ kbd { font: inherit; font-size: 12px; font-weight: 900; color: var(--navy-solid)
 #wipe { position: fixed; left: -10vw; right: -10vw; top: 0; bottom: 0; pointer-events: none; transform: translateX(-130%) skewX(-12deg);
   background: radial-gradient(60% 80% at 30% 40%, #ffd6e8, transparent 70%), radial-gradient(50% 70% at 70% 60%, #d8d0ff, transparent 70%),
     radial-gradient(40% 60% at 50% 20%, #c9f5ec, transparent 70%), #fbfbff; }
-#wipe.go { animation: wipe .62s cubic-bezier(.7, 0, .3, 1); }
+#wipe.go { animation: wipe .5s cubic-bezier(.7, 0, .3, 1); }
 @keyframes wipe { 0% { transform: translateX(-130%) skewX(-12deg); } 42%, 58% { transform: translateX(0) skewX(-12deg); } 100% { transform: translateX(130%) skewX(-12deg); } }
 
 @media (max-width: 1100px) { .meter { top: 96px; } }
@@ -625,3 +625,77 @@ body.touch #keys, body.touch .mute { display: none; }
 .swatch.locked { opacity: .6; cursor: default; }
 .t-wave { display: none !important; right: 196px; bottom: 120px; width: 60px; height: 60px; font-size: 13px; background: linear-gradient(135deg, #bfefff, #fff) !important; }
 body.wave-ready .t-wave { display: flex !important; }
+
+/* ---- polish pass (D31) ---- */
+/* the meter's number ticks as blocks land */
+.count b.tick { animation: countTick .22s var(--spring); }
+@keyframes countTick { 0% { transform: scale(1.32) translateY(-2px); } 100% { transform: none; } }
+/* six pips, one per side of the core; a locked side fills pale coral */
+.sides { display: grid; grid-template-columns: repeat(3, 10px); gap: 3px; margin-left: -2px; }
+.sides.hidden { display: none; }
+.sides i { width: 10px; height: 10px; border-radius: 3px; background: #e3e6ee; transition: background .2s; }
+.sides i.s-on { background: #ffb7a3; box-shadow: inset 0 0 0 2px #ff8d72; }
+.sides i.s-pop { animation: sidePop .45s var(--spring); }
+@keyframes sidePop { 0% { transform: scale(2.4); background: #fff; } 100% { transform: none; } }
+/* time added to the clock */
+.pill { position: relative; }
+.pill .plus { position: absolute; right: 14px; top: -6px; font-size: 20px; font-weight: 900; color: #7dffb5; opacity: 0; pointer-events: none; text-shadow: 0 2px 6px rgba(10, 30, 70, .5); }
+.pill .plus.on { animation: plusRise 1.3s var(--out) forwards; }
+@keyframes plusRise { 0% { opacity: 0; transform: translateY(14px) scale(.6); } 18% { opacity: 1; transform: translateY(-8px) scale(1.25); } 70% { opacity: 1; transform: translateY(-20px) scale(1); } 100% { opacity: 0; transform: translateY(-30px); } }
+.pill.gain { animation: pillGain .5s var(--spring); }
+@keyframes pillGain { 0% { transform: scale(1.14); box-shadow: 0 0 0 4px rgba(125, 255, 181, .65); } 100% { transform: none; box-shadow: 0 0 0 0 rgba(125, 255, 181, 0); } }
+/* the key strip keeps clear of the mute button and the item slot, and wraps upward when the window is narrow */
+.hints { left: 250px; justify-content: flex-end; flex-wrap: wrap-reverse; row-gap: 8px; }
+@media (max-width: 1100px) { .track { width: min(240px, 24vw); } }
+/* the hangar: your plane on a turntable on the loadout screen */
+.hangar { position: absolute; left: 3vw; bottom: 1vh; width: min(36vw, 520px); height: min(34vh, 340px); cursor: grab; touch-action: none;
+  background: radial-gradient(ellipse 42% 12% at 50% 90%, rgba(10, 40, 90, .3), transparent 100%); }
+.hangar.grab { cursor: grabbing; }
+body.blurred canvas.hangar { filter: none; }
+@media (max-width: 900px), (max-height: 620px) { .hangar { display: none; } }
+
+/* ---------- D32: snap ---------- */
+/* panel rows arrive one after another, and a selection lands with a small overshoot */
+.panel > :nth-child(2) { --d: 0.000s; } .panel > :nth-child(3) { --d: 0.035s; } .panel > :nth-child(4) { --d: 0.070s; } .panel > :nth-child(5) { --d: 0.105s; } .panel > :nth-child(6) { --d: 0.140s; } .panel > :nth-child(7) { --d: 0.175s; } .panel > :nth-child(8) { --d: 0.210s; } .panel > :nth-child(9) { --d: 0.245s; } .panel > :nth-child(10) { --d: 0.280s; } .panel > :nth-child(11) { --d: 0.315s; } .panel > :nth-child(12) { --d: 0.350s; } .panel > :nth-child(13) { --d: 0.385s; } .panel > :nth-child(14) { --d: 0.420s; } .panel > :nth-child(15) { --d: 0.455s; } 
+.panel-foot .opt:nth-child(2) { --d: .05s; }
+.panel .opt, .panel .set, .panel .field, .panel .panel-text { animation: optIn .36s var(--out) var(--d, 0s) backwards; }
+@keyframes optIn { from { opacity: 0; transform: translateX(-26px); } }
+.opt.sel { animation: selIn .24s var(--spring); }
+.panel .opt.sel { animation: optIn .36s var(--out) var(--d, 0s) backwards, selIn .24s var(--spring); }
+@keyframes selIn { 0% { transform: translateX(0) scale(.95); } }
+
+/* cards lean toward the pointer and hop when picked */
+.card[data-pick] { transform: perspective(700px) rotateX(calc(var(--ty, 0) * -7deg)) rotateY(calc(var(--tx, 0) * 9deg)); }
+.card[data-pick].sel { transform: perspective(700px) translateY(-10px) scale(1.03) rotateX(calc(var(--ty, 0) * -7deg)) rotateY(calc(var(--tx, 0) * 9deg));
+  animation: panelIn .5s var(--out) backwards, cardSel .28s var(--spring); animation-delay: var(--cd, 0s), 0s; }
+.card:nth-child(2) { --cd: .06s; } .card:nth-child(3) { --cd: .12s; }
+@keyframes cardSel { 0% { transform: perspective(700px) translateY(0) scale(.98); } }
+.card[data-pick] .art b, .card[data-pick] .art .ico { transition: transform .16s var(--spring); transform: translate(calc(var(--tx, 0) * 7px), calc(var(--ty, 0) * 5px)); }
+.card[data-pick]:active { transform: perspective(700px) translateY(-4px) scale(.98); }
+
+/* a press sends a ring out from the pointer and a shine across the button */
+.tap { position: fixed; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid #fff; pointer-events: none; z-index: 50;
+  animation: tap .42s var(--out) forwards; }
+@keyframes tap { 0% { opacity: .95; transform: scale(.4); } 100% { opacity: 0; transform: scale(5); border-width: 1px; } }
+.opt.hit::after, .card.hit::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .75) 50%, transparent 65%) no-repeat; background-size: 260% 100%; animation: shine .4s var(--out) forwards; }
+@keyframes shine { from { background-position: 130% 0; } to { background-position: -60% 0; } }
+.back { transition: transform .14s var(--spring), box-shadow .14s; }
+.back:hover { transform: translateX(-3px) scale(1.08); } .back:active { transform: scale(.88); }
+.mini { transition: transform .12s var(--spring), border-color .12s, color .12s; }
+.mini:active, .role:active, .segs button:active { transform: scale(.93); }
+.segs button.on { animation: segOn .22s var(--spring); }
+@keyframes segOn { 0% { transform: scale(.88); } }
+.set b.tick { display: inline-block; animation: valTick .18s var(--out); }
+@keyframes valTick { 0% { transform: scale(1.22); color: var(--coral-b); } }
+
+/* result: each part lands in turn, the score hops when it stops, the record stamps down */
+#result.in .badge { animation: badgeIn .42s var(--spring) .25s backwards; }
+@keyframes badgeIn { from { opacity: 0; transform: scale(.7); } }
+#result.in .next-star { animation: rise .4s var(--out) 1.5s backwards; }
+#result.in .table { animation: rise .4s var(--out) .45s backwards; }
+#result.in .extras { animation: rise .4s var(--out) .55s backwards; }
+#result.in .actions { animation: rise .4s var(--out) .65s backwards; }
+.badge b.done { animation: hop .42s var(--spring); }
+#result.in .badge em { animation: stamp .36s var(--spring) 1.45s backwards; }
+@keyframes stamp { 0% { opacity: 0; transform: translateX(-50%) rotate(-16deg) scale(2.6); } 100% { opacity: 1; transform: translateX(-50%) rotate(-3deg) scale(1); } }

@@ -27,15 +27,24 @@ const rimChunk = `
   float rimK = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.6);
   gl_FragColor.rgb += rimColor * rimK * rimAmt;
   #include <dithering_fragment>`;
+const veinChunk = `
+  float vn = abs(sin(vObj.x * 6.5 + sin(vObj.y * 5.) * 1.8) * sin(vObj.y * 6. + sin(vObj.z * 5.5) * 1.8) * sin(vObj.z * 6.5 + sin(vObj.x * 4.5) * 1.8));
+  gl_FragColor.rgb += veinColor * (1. - smoothstep(0., .034, vn)) * 1.5;`;
 export function paint(color, o = {}) {
-  const { rim = 0.35, rimColor = 0xffffff, ...rest } = o;
+  const { rim = 0.35, rimColor = 0xffffff, veins = null, ...rest } = o;
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0, ...rest });
   m.onBeforeCompile = sh => {
     sh.uniforms.rimColor = { value: new THREE.Color(rimColor) };
     sh.uniforms.rimAmt = { value: rim };
-    sh.fragmentShader = 'uniform vec3 rimColor; uniform float rimAmt;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', rimChunk);
+    sh.fragmentShader = 'uniform vec3 rimColor; uniform float rimAmt;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', (veins == null ? '' : veinChunk) + rimChunk);
+    // veins: thin glowing cracks that wander over the surface (meteors)
+    if (veins != null) {
+      sh.uniforms.veinColor = { value: new THREE.Color(veins) };
+      sh.vertexShader = 'varying vec3 vObj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+      sh.fragmentShader = 'uniform vec3 veinColor; varying vec3 vObj;\n' + sh.fragmentShader;
+    }
   };
-  m.customProgramCacheKey = () => `rim${rim}`;
+  m.customProgramCacheKey = () => `rim${rim}${veins == null ? '' : 'v'}`;
   return m;
 }
 

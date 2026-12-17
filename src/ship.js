@@ -1,11 +1,58 @@
 import * as THREE from 'three';
 import * as G from './grid.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import planeUrl from './models/plane.glb?url';
 import { PAL, paint } from './look.js';
 
-// A resort prop plane: white hull, teal trim, straight wings with two
-// engine pods whose prop rings glow (bloom picks them up). Faces +Z so
-// Object3D.lookAt points the nose.
+// The plane is a seaplane modelled in Blender (art/plane.py → models/plane.glb):
+// a smooth fuselage, tapered wings with ailerons, a tail with elevators and a
+// rudder, two engines, floats and a pilot. Every moving part is its own object
+// with its pivot on the hinge, and Pilot.update moves them from the flight
+// itself. The model only names its materials; the colours are made here, so
+// plane colours, team colours and the hit flash all still work. Faces +Z so
+// Object3D.lookAt points the nose. If the file fails to load, the old plane
+// built from boxes stands in.
+let template = null;
+try { template = (await new GLTFLoader().loadAsync(planeUrl)).scene; } catch (e) { console.warn('plane model missing, using the simple plane', e); }
+
 export function buildShip(accent = PAL.teal, ring = PAL.glow, canopy = PAL.glass) {
+  if (!template) return buildSimpleShip(accent, ring, canopy);
+  const root = new THREE.Group();
+  const body = new THREE.Group(); root.add(body);
+  const mats = {
+    hull: paint(PAL.hull, { roughness: 0.32, rim: 0.45 }), trim: paint(accent, { roughness: 0.32, rim: 0.42 }),
+    glass: paint(canopy, { roughness: 0.08, rim: 0.9, rimColor: 0x9fe8ff, transparent: true, opacity: 0.5, depthWrite: false }),
+    dark: paint(0x1b2540, { roughness: 0.5, rim: 0.3 }), skin: paint(0xf4c39c, { roughness: 0.6, rim: 0.25 }),
+  };
+  const model = template.clone(true);
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    o.material = mats[o.material.name] || mats.hull;
+    o.castShadow = o.material !== mats.glass;
+    if (o.material === mats.glass) o.renderOrder = 2;
+  });
+  body.add(model);
+  const part = n => model.getObjectByName(n);
+  // the model's -X is the plane's right-hand side
+  const props = [part('prop_L'), part('prop_R')];
+  const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(ring).multiplyScalar(1.6) });
+  const discMat = new THREE.MeshBasicMaterial({ color: ring, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+  const discs = [];
+  for (const p of props) {
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.325, 0.028, 10, 44), glowMat); r.position.copy(p.position); r.position.z += 0.02; body.add(r);
+    const d = new THREE.Mesh(new THREE.CircleGeometry(0.31, 32), discMat); d.position.copy(r.position); d.renderOrder = 3; body.add(d); discs.push(d);
+  }
+  root.scale.setScalar(0.86);
+  root.userData = { body, props, mats: Object.values(mats), discs,
+    ailR: part('aileron_L'), ailL: part('aileron_R'), elev: [part('elevator_L'), part('elevator_R')], rudder: part('rudder'), pilot: part('pilot'),
+    // wingtips in body space, for the trails
+    tips: [new THREE.Vector3(1.2, 0.05, -0.1), new THREE.Vector3(-1.2, 0.05, -0.1)] };
+  return root;
+}
+
+// The first plane: white hull, teal trim, straight wings with two engine
+// pods whose prop rings glow. Kept as the stand-in.
+function buildSimpleShip(accent = PAL.teal, ring = PAL.glow, canopy = PAL.glass) {
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
   const hull = paint(PAL.hull, { roughness: 0.35, rim: 0.45 }), trim = paint(accent, { roughness: 0.35, rim: 0.4 });
@@ -73,7 +120,11 @@ export class Pilot {
     this.fwd = new THREE.Vector3(0, 0, -1);
     this.stun = 0; this.roll = 0; this.spin = 0; this.boost = 1;
     this.dashN = DASH.charges; this.dashCD = 0; this.dashT = 0; this.dashRoll = 1; this.sw = null;
+    // small motions layered on the flight: nose lead, climb tilt, gun kick, stretch
+    this.lead = 0; this.tilt = 0; this.kick = 0; this.kickV = 0; this.stretch = 0; this.ail = 0; this.elv = 0; this.rud = 0; this.look = 0; this.idle = Math.random() * 6;
   }
+  // the guns push the plane back a little; k is how hard
+  recoil(k = 1) { this.kickV -= 2.2 * k; }
   reset(p, fwd) {
     this.pos.copy(p); this.vel.set(0, 0, 0); this.fwd.copy(fwd); this.stun = 0; this.boost = 1;
     this.dashN = DASH.charges; this.dashCD = 0; this.dashT = 0; this.sw = null;
@@ -140,9 +191,40 @@ export class Pilot {
     m.lookAt(this.pos.clone().add(this.fwd));
     const { body, props } = m.userData;
     const barrel = this.dashing ? this.dashRoll * Math.PI * 2 * (1 - this.dashT / DASH.time) ** 0.7 : this.sw ? this.sw.roll * Math.PI * 2 * this.swoopK : 0;
-    body.rotation.z = this.roll + barrel + (this.stun > 0 ? this.spin : 0);
-    body.position.y = Math.sin(performance.now() * 0.004) * 0.04;
-    for (const p of props) p.rotation.z += dt * (18 + this.vel.length() * 2);
+    // The plane always points where you aim, so on its own it would slide
+    // sideways like a cursor. These make it fly: the nose leads into a turn,
+    // tips up in a climb and down in a dive, and the control surfaces, the
+    // pilot's head and the props all answer what the plane is doing.
+    const k10 = 1 - Math.exp(-10 * dt), k6 = 1 - Math.exp(-6 * dt), sp = this.vel.length();
+    const climb = this.vel.y - this.vel.dot(this.fwd) * this.fwd.y;
+    const leadT = this.stun > 0 ? 0 : THREE.MathUtils.clamp(-lateral * 0.03, -0.42, 0.42);
+    const tiltT = this.stun > 0 ? 0 : THREE.MathUtils.clamp(-climb * 0.028, -0.4, 0.4);
+    const rollT = THREE.MathUtils.clamp(-lateral * 0.05, -0.6, 0.6);
+    // surfaces show the change being asked for, so they flick on a new input and ease off as the plane gets there
+    this.ail += (THREE.MathUtils.clamp((rollT - this.roll) * 2.4, -0.55, 0.55) - this.ail) * k10 * 1.6;
+    this.elv += (THREE.MathUtils.clamp((tiltT - this.tilt) * 3 + tiltT * 0.5, -0.5, 0.5) - this.elv) * k10 * 1.6;
+    this.rud += (THREE.MathUtils.clamp((leadT - this.lead) * 3 + leadT * 0.6, -0.5, 0.5) - this.rud) * k10 * 1.6;
+    this.lead += (leadT - this.lead) * k6; this.tilt += (tiltT - this.tilt) * k6;
+    this.look += (THREE.MathUtils.clamp(-lateral * 0.07, -0.9, 0.9) - this.look) * k6;
+    // gun kick: a damped spring along the nose
+    this.kickV += (-this.kick * 260 - this.kickV * 22) * dt; this.kick = THREE.MathUtils.clamp(this.kick + this.kickV * dt, -0.22, 0.1);
+    // a dash or swoop stretches the plane along its length for a moment
+    const strT = this.dashing ? 0.22 : this.sw ? 0.1 * Math.sin(Math.PI * Math.min(1, this.sw.t / SWOOP.time)) : 0;
+    this.stretch += (strT - this.stretch) * (1 - Math.exp(-(strT > this.stretch ? 30 : 9) * dt));
+    this.idle += dt;
+    const still = Math.max(0, 1 - sp / 6), sway = Math.sin(this.idle * 1.7) * 0.035 * still;
+    body.rotation.set(this.tilt + Math.sin(this.idle * 1.3) * 0.02 * still, this.lead, this.roll + barrel + sway + (this.stun > 0 ? this.spin : 0), 'YXZ');
+    body.position.set(0, Math.sin(this.idle * 2.4) * (0.03 + 0.03 * still), this.kick);
+    body.scale.set(1 - this.stretch * 0.4, 1 - this.stretch * 0.4, 1 + this.stretch);
+    const ud = m.userData;
+    if (ud.ailL) { ud.ailL.rotation.x = this.ail; ud.ailR.rotation.x = -this.ail; }
+    if (ud.elev) for (const e of ud.elev) e.rotation.x = -this.elv;
+    if (ud.rudder) ud.rudder.rotation.y = -this.rud;
+    if (ud.pilot) { ud.pilot.rotation.y = this.look; ud.pilot.rotation.z = -this.roll * 0.35; }
+    // props spin up with speed, and the blurred disc brightens as they do
+    const rev = this.stun > 0 ? 6 : 20 + sp * 2.4 + (this.dashing ? 40 : 0);
+    for (const p of props) p.rotation.z += dt * rev;
+    if (ud.discs) for (const d of ud.discs) d.material.opacity = 0.14 + Math.min(0.3, sp * 0.012);
   }
 
   // sphere vs voxel AABBs, push out along the shortest axis of contact

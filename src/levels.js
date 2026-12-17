@@ -8,7 +8,7 @@ export const LEVELS = [
   { id: 1, name: 'Clear Skies', blurb: 'Meteors come in small waves, and most of them are big and slow. You start with 90 seconds, and every layer you seal adds 15 more.',
     time: 90, sealTime: 15, modFrom: 3, firstWave: 7, every: 15, size: [1, 2], mix: { slow: 0.6, normal: 0.4, fast: 0 }, speed: 5, nibblers: 0, nibbleFrom: 999,
     stars: [420, 1560, 4200] },
-  { id: 2, name: 'Crosswinds', blurb: 'The waves are bigger and include fast meteors. After 30 seconds, a nibbler starts eating your loose blocks. You get the dash here.',
+  { id: 2, name: 'Crosswinds', blurb: 'The waves are bigger and include fast meteors. After 30 seconds, a nibbler starts eating your loose blocks.',
     time: 90, sealTime: 15, modFrom: 2, firstWave: 6, every: 11, size: [2, 3], mix: { slow: 0.3, normal: 0.45, fast: 0.25 }, speed: 6, nibblers: 1, nibbleFrom: 30,
     stars: [1500, 4000, 9000] },
   { id: 3, name: 'Meteor Storm', blurb: 'Each wave brings four to six meteors, and most of them are fast. Two nibblers join after 20 seconds. You get the swoop and the shockwave here.',

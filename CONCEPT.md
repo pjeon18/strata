@@ -354,6 +354,42 @@ lower the skill the game asks for before any numbers are tuned further.
   flying and the skill gates, so its runs say nothing about the new difficulty.
   Three first-time players on Level 1 is the measurement to take next.
 
+**D31 — Feel and detail pass (2026-12-16, Paul asked for an intensive polish pass).**
+The aim is that every core action answers back in several small ways at once,
+at the cost of realism where that helps.
+- **The plane is a modelled seaplane.** `art/plane.py` builds it in Blender
+  (smooth fuselage, tapered wings with accent tips, twin engines with
+  three-blade props, tail, floats and struts, a pilot under a clear canopy)
+  and exports `src/models/plane.glb`. Each moving part is its own object with
+  its pivot on the hinge. The model only names materials (hull, trim, glass,
+  dark, skin); `buildShip` makes the colours, so plane colours, team colours
+  and the hit flash still work. The old box plane is the fallback if the file
+  fails to load. Re-run the script to change the model.
+- **Flight (`Pilot.update`).** The plane always points where you aim, so on
+  its own it slid sideways like a cursor. Now the nose leads into a turn (up
+  to 24°), tips up in a climb and down in a dive, ailerons, elevators and
+  rudder flick on a new input and ease off, the pilot looks into the turn,
+  props spin up with speed, a dash or swoop stretches the plane along its
+  length, the guns push it back on a spring, and it sways when hovering.
+- **Wingtip vapour (`trails.js`).** A soft ribbon off each wingtip when the
+  plane is banked over, fast, dashing or swooping.
+- **Camera.** The horizon leans a little with the bank (scaled by the screen
+  shake setting) and the lens opens up to 3.5° with speed.
+- **Building.** A block that lands sends a ring back toward you, throws a
+  few chips in its colour and knocks the blocks it lands against. The meter's
+  number ticks as it climbs.
+- **HUD.** Six pips beside the meter show which sides are locked, and each
+  pops as it fills. Time added by a seal rises off the clock in green. The
+  key strip no longer runs under the mute button and item slot in a narrow
+  window.
+- **Hangar.** The loadout screen shows your plane on a slow turntable in the
+  colour you picked, with its surfaces moving. Drag to turn it (`hangar.js`).
+- **Detail.** Loose bricks have a moulded panel on each face. Meteors have
+  glowing cracks (`veins` in `paint()`). Sealed core stays one clean mass.
+- **Checked:** frame time 4.7 ms at 1280×800 in the preview with four
+  meteors in a layer-3 scene. **Not checked:** a real mouse-and-keyboard
+  session, a phone, and the Versus guest view of other players' planes.
+
 ## Modes (pitch → plan)
 
 | Mode | Status |
@@ -724,3 +760,7 @@ even water without patches, so those are left out.
   - `__strata.volley(from, n)` fires n blocks from a point at the nearest open faces.
   - `__strata.wave()` sets off a shockwave.
 - The capture scripts, stills, brand marks and storyboard live in `assets/films/core-zone/`. The Figma file is "Core Zone — Assets & Storyboard".
+
+## D32 — Dash from the first run, and a snap pass on the menus (Dec 17 2026)
+
+Paul asked for the dash to be available immediately. The dash is no longer gated behind a Level 1 star, and only the swoop and the shockwave still arrive with Level 3. The menus got faster feedback: panel rows arrive one after another, a selection lands with a small overshoot, a press sends a ring out from the pointer and a shine across the button, the level and loadout cards lean toward the pointer, the screen wipe is shorter (0.5 s), and the result screen lands in parts with the score hopping when it stops and the record label stamping down. Sound was left as it is.

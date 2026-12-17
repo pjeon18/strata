@@ -57,8 +57,29 @@ export const tag = text => { $('tag').textContent = text; };
 export function meter(covered, total, theirs) {
   $('meter').classList.toggle('theirs', !!theirs);
   $('fill').style.width = `${total ? (covered / total) * 100 : 0}%`;
-  $('countNow').textContent = covered;
+  // the number ticks when it climbs
+  const now = $('countNow');
+  if (+now.textContent < covered) { now.classList.remove('tick'); void now.offsetWidth; now.classList.add('tick'); }
+  now.textContent = covered;
   $('countAll').textContent = `/ ${total}`;
+}
+// six pips beside the meter, one per side of the core; a locked side fills in
+let sideMask = 0;
+export function sides(mask, show) {
+  const el = $('sides');
+  el.classList.toggle('hidden', !show);
+  [...el.children].forEach((p, d) => {
+    const on = !!((mask >> d) & 1);
+    if (on && !((sideMask >> d) & 1)) { p.classList.remove('s-pop'); void p.offsetWidth; p.classList.add('s-pop'); }
+    p.classList.toggle('s-on', on);
+  });
+  sideMask = mask;
+}
+// time added to the clock rises off the pill
+export function clockAdd(text) {
+  const el = $('clockPlus'); el.textContent = text;
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  const pill = $('clockPill'); pill.classList.remove('gain'); void pill.offsetWidth; pill.classList.add('gain');
 }
 
 export function gems(n, max, kind) {
@@ -235,7 +256,7 @@ export function screen(name) {
 export function wipe(mid) {
   const el = $('wipe');
   el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
-  setTimeout(mid, 260);
+  setTimeout(mid, 210);
 }
 
 // Shared chooser: hovering moves the selection (coral fill + mint chevron),
@@ -326,8 +347,8 @@ export function result({ big, unit, record, cols, total, stars, next, nextLevel,
   // the score counts up once the card has landed
   if (count != null) {
     const el = $('rBig'), t0 = performance.now() + 450, dur = 900;
-    el.textContent = '0';
-    const step = () => { const k = Math.min(1, Math.max(0, (performance.now() - t0) / dur)); el.textContent = Math.round(count * (1 - (1 - k) ** 3)).toLocaleString(); if (k < 1) requestAnimationFrame(step); };
+    el.textContent = '0'; el.classList.remove('done');
+    const step = () => { const k = Math.min(1, Math.max(0, (performance.now() - t0) / dur)); el.textContent = Math.round(count * (1 - (1 - k) ** 3)).toLocaleString(); if (k < 1) requestAnimationFrame(step); else el.classList.add('done'); };
     requestAnimationFrame(step);
   }
   $('rExtra').innerHTML = extras.map(([k, v]) => `<span><b>${v}</b>${k}</span>`).join('');
@@ -346,7 +367,7 @@ export function result({ big, unit, record, cols, total, stars, next, nextLevel,
 export function how(onBack) {
   const k = (key, label) => `<span><kbd>${key}</kbd>${label}</span>`;
   $('controls').innerHTML = [k('Mouse', 'Aim'), k('A / D', 'Circle the core'), k('Space / Shift', 'Go over or under'), k('W / S', 'Move closer or further'), k('Click', 'Place a block, or blast a meteor you aim at'),
-    k('Right click', 'Blaster'), k('Q', 'Dash, from Level 2'), k('A A / D D', 'Swoop to the next side, from Level 3'), k('R', 'Shockwave, from Level 3'), k('E', 'Use a power-up'), k('Esc', 'Pause')].join('');
+    k('Right click', 'Blaster'), k('Q', 'Dash'), k('A A / D D', 'Swoop to the next side, from Level 3'), k('R', 'Shockwave, from Level 3'), k('E', 'Use a power-up'), k('Esc', 'Pause')].join('');
   $('how').querySelector('[data-back]').onclick = onBack;
   addEventListener('keydown', e => { if (!$('how').classList.contains('hidden') && (e.code === 'Escape' || e.code === 'Backspace')) onBack(); });
 }
@@ -358,7 +379,7 @@ export function settings(prefs, set, onBack) {
     const el = $(id), out = $(`${id}V`);
     const paint = () => { el.style.setProperty('--v', `${((el.value - el.min) / (el.max - el.min)) * 100}%`); out.textContent = fmt(+el.value); };
     el.value = prefs[key]; paint();
-    el.oninput = () => { set(key, +el.value); paint(); };
+    el.oninput = () => { set(key, +el.value); paint(); out.classList.remove('tick'); void out.offsetWidth; out.classList.add('tick'); };
     return () => { el.value = prefs[key]; paint(); };
   };
   const syncs = [
@@ -380,7 +401,32 @@ export function settings(prefs, set, onBack) {
   return sync;
 }
 
+// Press feedback: a ring leaves the pointer, a shine crosses the button, and
+// the level and loadout cards lean toward the pointer.
+let lean = null;
+function feel() {
+  addEventListener('pointerdown', e => {
+    const b = e.target.closest?.('button');
+    if (!b || b.disabled || document.pointerLockElement) return;
+    const r = document.createElement('i');
+    r.className = 'tap'; r.style.left = `${e.clientX}px`; r.style.top = `${e.clientY}px`;
+    document.body.append(r); setTimeout(() => r.remove(), 440);
+    b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit');
+    setTimeout(() => b.classList.remove('hit'), 420);
+  }, true);
+  addEventListener('pointermove', e => {
+    const c = e.target.closest?.('.card[data-pick]') || null;
+    if (lean && lean !== c) { lean.style.removeProperty('--tx'); lean.style.removeProperty('--ty'); }
+    lean = c;
+    if (!c) return;
+    const r = c.getBoundingClientRect();
+    c.style.setProperty('--tx', (((e.clientX - r.left) / r.width) * 2 - 1).toFixed(3));
+    c.style.setProperty('--ty', (((e.clientY - r.top) / r.height) * 2 - 1).toFixed(3));
+  });
+}
+
 export function init() {
+  feel();
   $('avatar').innerHTML = ICON.plane;
   $('clockIcon').innerHTML = ICON.clock;
   for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = ICON[el.dataset.icon];

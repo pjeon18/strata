@@ -42,14 +42,22 @@ const aoFrag = [
     vec3 t1 = fn.x != 0. ? vec3(0., 1., 0.) : vec3(1., 0., 0.), t2 = fn.z != 0. ? vec3(0., 1., 0.) : vec3(0., 0., 1.);
     diffuseColor.rgb *= aoEdge(fn, t1) * aoEdge(fn, -t1) * aoEdge(fn, t2) * aoEdge(fn, -t2);`],
 ];
-function withAO(mat) {
+// Loose bricks get a moulded face: a shallow panel set into each side with a
+// thin groove round it, lit along its top edge. Sealed core stays one clean mass.
+const panelFrag = `
+    vec2 pq = fn.x != 0. ? vLoc.zy : fn.y != 0. ? vLoc.xz : vLoc.xy;
+    float pd = max(abs(pq.x), abs(pq.y));
+    float groove = smoothstep(.325, .345, pd) * (1. - smoothstep(.365, .385, pd));
+    float lip = smoothstep(.3, .33, pq.y) * (1. - smoothstep(.33, .36, pd)) * step(abs(fn.y), .5);
+    diffuseColor.rgb *= (1. - groove * .2) * mix(1.05, 1., smoothstep(.31, .35, pd)) * (1. + lip * .12);`;
+function withAO(mat, panel = false) {
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
   mat.onBeforeCompile = sh => {
     prev(sh);
     for (const [a, b] of aoVert) sh.vertexShader = sh.vertexShader.replace(a, b);
-    for (const [a, b] of aoFrag) sh.fragmentShader = sh.fragmentShader.replace(a, b);
+    for (const [a, b] of aoFrag) sh.fragmentShader = sh.fragmentShader.replace(a, b + (a === '#include <color_fragment>' && panel ? panelFrag : ''));
   };
-  mat.customProgramCacheKey = () => `ao${key}`;
+  mat.customProgramCacheKey = () => `ao${panel ? 'p' : ''}${key}`;
   return mat;
 }
 function aoMaskOf(i) {
@@ -59,9 +67,9 @@ function aoMaskOf(i) {
   return m;
 }
 
-const mk = (geo, mat, max) => {
+const mk = (geo, mat, max, panel = false) => {
   geo.setAttribute('aoMask', new THREE.InstancedBufferAttribute(new Float32Array(max), 1));
-  const m = new THREE.InstancedMesh(geo, withAO(mat), max);
+  const m = new THREE.InstancedMesh(geo, withAO(mat, panel), max);
   m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
   m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   m.setColorAt(0, new THREE.Color());
@@ -72,7 +80,7 @@ const mk = (geo, mat, max) => {
 export const core = mk(box, paint(0xffffff, { roughness: 0.8, rim: 0.22 }), MAX_CORE);
 const bareMat = paint(0xffffff, { roughness: 0.8, rim: 0.22, emissive: new THREE.Color(0xfff2c0), emissiveIntensity: 0 });
 export const bare = mk(box.clone(), bareMat, MAX_CORE);
-export const loose = mk(brick, paint(0xffffff, { roughness: 0.28, rim: 0.5 }), MAX_LOOSE);
+export const loose = mk(brick, paint(0xffffff, { roughness: 0.28, rim: 0.5 }), MAX_LOOSE, true);
 export const group = new THREE.Group();
 group.add(core, bare, loose);
 
@@ -195,6 +203,8 @@ export function clearCracks() { for (const c of cracks) group.remove(c.m); crack
 // cell -> animation { t0, dur, kind: 'pop' | 'seal' }
 const anims = new Map();
 export function pop(i, t) { anims.set(i, { t0: t, dur: 0.22, kind: 'pop' }); }
+// a neighbour of a block that just landed gives a small jolt
+export function bump(i, t, delay = 0) { if (!anims.has(i)) anims.set(i, { t0: t + delay, dur: 0.2, kind: 'bump' }); }
 export function seal(i, t, delay) { anims.set(i, { t0: t + delay, dur: 0.6, kind: 'seal' }); }
 
 function animScale(a, t) {
@@ -205,7 +215,7 @@ function animScale(a, t) {
     const s = 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2;
     return Math.max(0, s);
   }
-  return 1 + Math.sin(k * Math.PI) * 0.16;
+  return 1 + Math.sin(k * Math.PI) * (a.kind === 'bump' ? 0.07 : 0.16);
 }
 
 function write(i, t) {
